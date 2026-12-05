@@ -48,6 +48,11 @@
             background: #1d4ed8;
         }
 
+        button:disabled {
+            background: #94a3b8;
+            cursor: wait;
+        }
+
         .post {
             border: 1px solid #ddd;
             border-left: 5px solid;
@@ -55,25 +60,11 @@
             margin: 12px 0;
         }
 
-        .acc {
-            border-left-color: #dc2626;
-        }
-
-        .blk {
-            border-left-color: #f59e0b;
-        }
-
-        .acc b {
-            color: #dc2626;
-        }
-
-        .blk b {
-            color: #b45309;
-        }
-
-        .ok {
-            color: #16a34a;
-        }
+        .acc { border-left-color: #dc2626; }
+        .blk { border-left-color: #f59e0b; }
+        .acc b { color: #dc2626; }
+        .blk b { color: #b45309; }
+        .ok { color: #16a34a; }
 
         .post img {
             width: 100%;
@@ -81,9 +72,7 @@
             object-fit: cover;
         }
 
-        .done {
-            opacity: .5;
-        }
+        .done { opacity: .5; }
     </style>
 </head>
 
@@ -107,28 +96,13 @@
             <option value="Accident">Accident</option>
         </select>
 
-        <input
-            type="text"
-            id="loc"
-            placeholder="Location / road name"
-            required
-        >
+        <input type="text" id="loc" placeholder="Location / road name" required>
 
-        <input
-            type="file"
-            id="file"
-            accept="image/*"
-            capture="environment"
-        >
+        <input type="file" id="file" accept="image/*" capture="environment">
 
-        <textarea
-            id="desc"
-            rows="3"
-            placeholder="What happened?"
-            required
-        ></textarea>
+        <textarea id="desc" rows="3" placeholder="What happened?" required></textarea>
 
-        <button type="submit">Share Report</button>
+        <button type="submit" id="submitBtn">Share Report</button>
 
     </form>
 
@@ -154,6 +128,12 @@
             }
         };
 
+        // Auth guard: no session -> back to login
+        const me = get("roadwatch_session", null);
+        if (!me) {
+            window.location.replace("login.html");
+        }
+
         const esc = text => {
             const div = document.createElement("div");
             div.textContent = text;
@@ -162,20 +142,13 @@
 
         const save = reports => {
             try {
-                localStorage.setItem(
-                    "roadwatch_reports",
-                    JSON.stringify(reports)
-                );
+                localStorage.setItem("roadwatch_reports", JSON.stringify(reports));
+                return true;
             } catch {
                 alert("Storage is full. Delete some reports first.");
+                return false;
             }
         };
-
-        // Temporary guest mode until real login is connected
-        const me = get("roadwatch_session", {
-            name: "Guest",
-            email: ""
-        });
 
         let photo = "";
 
@@ -184,8 +157,7 @@
 
             const list = get("roadwatch_reports", [])
                 .filter(report =>
-                    !$("filter").value ||
-                    report.type === $("filter").value
+                    !$("filter").value || report.type === $("filter").value
                 );
 
             $("feed").innerHTML = list.map(report => `
@@ -194,17 +166,11 @@
 
                     <b>${esc(report.type)}</b>
 
-                    ${report.cleared
-                        ? '<span class="ok">(cleared)</span>'
-                        : ""
-                    }
+                    ${report.cleared ? '<span class="ok">(cleared)</span>' : ""}
 
                     - ${esc(report.location)}
 
-                    ${report.photo
-                        ? `<img src="${report.photo}" alt="Incident photo">`
-                        : ""
-                    }
+                    ${report.photo ? `<img src="${report.photo}" alt="Incident photo">` : ""}
 
                     <p>${esc(report.description)}</p>
 
@@ -219,10 +185,9 @@
                         ${report.cleared ? "Reopen" : "Mark Cleared"}
                     </button>
 
-                    ${report.email === me.email && me.email !== ""
+                    ${report.email === me.email
                         ? `<button data-a="del" data-id="${report.id}">Delete</button>`
-                        : ""
-                    }
+                        : ""}
 
                 </div>
 
@@ -230,7 +195,7 @@
         };
 
 
-        // Handle photo upload
+        // Handle photo upload (disable submit until the photo is processed)
         $("file").onchange = event => {
 
             const file = event.target.files[0];
@@ -240,29 +205,32 @@
                 return;
             }
 
+            $("submitBtn").disabled = true;
+
+            const url = URL.createObjectURL(file);
             const img = new Image();
 
             img.onload = () => {
-
                 const canvas = document.createElement("canvas");
-
                 const scale = Math.min(1, 800 / img.width);
 
                 canvas.width = img.width * scale;
                 canvas.height = img.height * scale;
-
-                canvas.getContext("2d").drawImage(
-                    img,
-                    0,
-                    0,
-                    canvas.width,
-                    canvas.height
-                );
+                canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
 
                 photo = canvas.toDataURL("image/jpeg", 0.7);
+                URL.revokeObjectURL(url);
+                $("submitBtn").disabled = false;
             };
 
-            img.src = URL.createObjectURL(file);
+            img.onerror = () => {
+                photo = "";
+                URL.revokeObjectURL(url);
+                $("submitBtn").disabled = false;
+                alert("Couldn't read that image.");
+            };
+
+            img.src = url;
         };
 
 
@@ -274,33 +242,21 @@
             const reports = get("roadwatch_reports", []);
 
             reports.unshift({
-
                 id: "r" + Date.now(),
-
                 type: $("type").value,
-
                 location: $("loc").value.trim(),
-
                 description: $("desc").value.trim(),
-
                 photo: photo,
-
                 author: me.name,
-
                 email: me.email,
-
                 time: Date.now(),
-
                 cleared: false
-
             });
 
-            save(reports);
+            if (!save(reports)) return;
 
             event.target.reset();
-
             photo = "";
-
             render();
         };
 
@@ -309,7 +265,6 @@
         $("feed").onclick = event => {
 
             const button = event.target.closest("button");
-
             if (!button) return;
 
             let reports = get("roadwatch_reports", []);
@@ -318,23 +273,15 @@
 
                 if (!confirm("Delete this report?")) return;
 
-                reports = reports.filter(
-                    report => report.id !== button.dataset.id
-                );
+                reports = reports.filter(r => r.id !== button.dataset.id);
 
             } else {
 
-                const report = reports.find(
-                    report => report.id === button.dataset.id
-                );
-
-                if (report) {
-                    report.cleared = !report.cleared;
-                }
+                const report = reports.find(r => r.id === button.dataset.id);
+                if (report) report.cleared = !report.cleared;
             }
 
             save(reports);
-
             render();
         };
 
@@ -345,17 +292,16 @@
 
         // Logout
         $("logout").onclick = () => {
-
             localStorage.removeItem("roadwatch_session");
-
-            window.location.href = "/login";
+            window.location.href = "login.html";
         };
 
 
-        // Display username
-        $("name").textContent = me.name;
-
-        render();
+        // Display username and show feed
+        if (me) {
+            $("name").textContent = me.name;
+            render();
+        }
 
     </script>
 
