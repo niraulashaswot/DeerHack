@@ -1,10 +1,363 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
-    <title>Incident locator</title>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RoadWatch</title>
+
+    <style>
+        body {
+            font-family: sans-serif;
+            max-width: 640px;
+            margin: 0 auto;
+            padding: 16px;
+        }
+
+        header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        input, select, textarea, button {
+            padding: 8px;
+            font-size: 15px;
+        }
+
+        form input[type=text], textarea, select {
+            display: block;
+            width: 100%;
+            box-sizing: border-box;
+            margin: 6px 0;
+        }
+
+        h1 {
+            color: #2563eb;
+        }
+
+        button {
+            cursor: pointer;
+            background: #2563eb;
+            color: white;
+            border: 0;
+            border-radius: 4px;
+        }
+
+        button:hover {
+            background: #1d4ed8;
+        }
+
+        .post {
+            border: 1px solid #ddd;
+            border-left: 5px solid;
+            padding: 12px;
+            margin: 12px 0;
+        }
+
+        .acc {
+            border-left-color: #dc2626;
+        }
+
+        .blk {
+            border-left-color: #f59e0b;
+        }
+
+        .acc b {
+            color: #dc2626;
+        }
+
+        .blk b {
+            color: #b45309;
+        }
+
+        .ok {
+            color: #16a34a;
+        }
+
+        .post img {
+            width: 100%;
+            max-height: 240px;
+            object-fit: cover;
+        }
+
+        .done {
+            opacity: .5;
+        }
+    </style>
 </head>
+
 <body>
-    
+
+    <header>
+        <h1>RoadWatch</h1>
+
+        <div>
+            <span id="name"></span>
+            <button id="logout">Log Out</button>
+        </div>
+    </header>
+
+    <h3>Report an Incident</h3>
+
+    <form id="form">
+
+        <select id="type">
+            <option value="Road Block">Road Block</option>
+            <option value="Accident">Accident</option>
+        </select>
+
+        <input
+            type="text"
+            id="loc"
+            placeholder="Location / road name"
+            required
+        >
+
+        <input
+            type="file"
+            id="file"
+            accept="image/*"
+            capture="environment"
+        >
+
+        <textarea
+            id="desc"
+            rows="3"
+            placeholder="What happened?"
+            required
+        ></textarea>
+
+        <button type="submit">Share Report</button>
+
+    </form>
+
+    <h3>Reports</h3>
+
+    <select id="filter">
+        <option value="">All</option>
+        <option value="Road Block">Road Blocks</option>
+        <option value="Accident">Accidents</option>
+    </select>
+
+    <div id="feed"></div>
+
+    <script>
+
+        const $ = id => document.getElementById(id);
+
+        const get = (key, defaultValue) => {
+            try {
+                return JSON.parse(localStorage.getItem(key)) || defaultValue;
+            } catch {
+                return defaultValue;
+            }
+        };
+
+        const esc = text => {
+            const div = document.createElement("div");
+            div.textContent = text;
+            return div.innerHTML;
+        };
+
+        const save = reports => {
+            try {
+                localStorage.setItem(
+                    "roadwatch_reports",
+                    JSON.stringify(reports)
+                );
+            } catch {
+                alert("Storage is full. Delete some reports first.");
+            }
+        };
+
+        // Temporary guest mode until real login is connected
+        const me = get("roadwatch_session", {
+            name: "Guest",
+            email: ""
+        });
+
+        let photo = "";
+
+        // Display reports
+        const render = () => {
+
+            const list = get("roadwatch_reports", [])
+                .filter(report =>
+                    !$("filter").value ||
+                    report.type === $("filter").value
+                );
+
+            $("feed").innerHTML = list.map(report => `
+
+                <div class="post ${report.type === "Accident" ? "acc" : "blk"} ${report.cleared ? "done" : ""}">
+
+                    <b>${esc(report.type)}</b>
+
+                    ${report.cleared
+                        ? '<span class="ok">(cleared)</span>'
+                        : ""
+                    }
+
+                    - ${esc(report.location)}
+
+                    ${report.photo
+                        ? `<img src="${report.photo}" alt="Incident photo">`
+                        : ""
+                    }
+
+                    <p>${esc(report.description)}</p>
+
+                    <small>
+                        By ${esc(report.author)}
+                        on ${new Date(report.time).toLocaleString()}
+                    </small>
+
+                    <br>
+
+                    <button data-a="clear" data-id="${report.id}">
+                        ${report.cleared ? "Reopen" : "Mark Cleared"}
+                    </button>
+
+                    ${report.email === me.email && me.email !== ""
+                        ? `<button data-a="del" data-id="${report.id}">Delete</button>`
+                        : ""
+                    }
+
+                </div>
+
+            `).join("") || "<p>No reports yet.</p>";
+        };
+
+
+        // Handle photo upload
+        $("file").onchange = event => {
+
+            const file = event.target.files[0];
+
+            if (!file) {
+                photo = "";
+                return;
+            }
+
+            const img = new Image();
+
+            img.onload = () => {
+
+                const canvas = document.createElement("canvas");
+
+                const scale = Math.min(1, 800 / img.width);
+
+                canvas.width = img.width * scale;
+                canvas.height = img.height * scale;
+
+                canvas.getContext("2d").drawImage(
+                    img,
+                    0,
+                    0,
+                    canvas.width,
+                    canvas.height
+                );
+
+                photo = canvas.toDataURL("image/jpeg", 0.7);
+            };
+
+            img.src = URL.createObjectURL(file);
+        };
+
+
+        // Submit incident report
+        $("form").onsubmit = event => {
+
+            event.preventDefault();
+
+            const reports = get("roadwatch_reports", []);
+
+            reports.unshift({
+
+                id: "r" + Date.now(),
+
+                type: $("type").value,
+
+                location: $("loc").value.trim(),
+
+                description: $("desc").value.trim(),
+
+                photo: photo,
+
+                author: me.name,
+
+                email: me.email,
+
+                time: Date.now(),
+
+                cleared: false
+
+            });
+
+            save(reports);
+
+            event.target.reset();
+
+            photo = "";
+
+            render();
+        };
+
+
+        // Clear or delete reports
+        $("feed").onclick = event => {
+
+            const button = event.target.closest("button");
+
+            if (!button) return;
+
+            let reports = get("roadwatch_reports", []);
+
+            if (button.dataset.a === "del") {
+
+                if (!confirm("Delete this report?")) return;
+
+                reports = reports.filter(
+                    report => report.id !== button.dataset.id
+                );
+
+            } else {
+
+                const report = reports.find(
+                    report => report.id === button.dataset.id
+                );
+
+                if (report) {
+                    report.cleared = !report.cleared;
+                }
+            }
+
+            save(reports);
+
+            render();
+        };
+
+
+        // Filter reports
+        $("filter").onchange = render;
+
+
+        // Logout
+        $("logout").onclick = () => {
+
+            localStorage.removeItem("roadwatch_session");
+
+            window.location.href = "/login";
+        };
+
+
+        // Display username
+        $("name").textContent = me.name;
+
+        render();
+
+    </script>
 
 </body>
 </html>
